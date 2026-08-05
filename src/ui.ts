@@ -1,8 +1,25 @@
 import type { SatelliteObject } from "./satellite.ts";
+import { GROUP_LABELS, type SatelliteGroup } from "./bulk-satellites.ts";
+
+export interface DensityOption {
+  label: string;
+  /** この間隔で間引く(1 = 間引きなし=全部) */
+  stride: number;
+}
+
+export const DENSITY_OPTIONS: DensityOption[] = [
+  { label: "全部", stride: 1 },
+  { label: "多め", stride: 3 },
+  { label: "標準", stride: 10 },
+  { label: "少なめ", stride: 40 },
+];
 
 export interface UiCallbacks {
   onToggleView(): void;
   onLocateMe(): void;
+  onResetZoom(): void;
+  onGroupToggle(group: SatelliteGroup, enabled: boolean): void;
+  onDensityChange(stride: number): void;
 }
 
 export interface Ui {
@@ -12,6 +29,14 @@ export interface Ui {
   setMode(mode: "3d" | "map"): void;
   /** 現在地取得の状態(取得中/エラー等)を表示する。null で非表示。 */
   setLocateStatus(message: string | null): void;
+  /** 大量衛星データの読み込み進捗を表示する */
+  setBulkLoadProgress(loaded: number, total: number): void;
+  /** 読み込み完了後、グループごとの件数を表示してトグル操作を有効化する */
+  setBulkLoadComplete(counts: Partial<Record<SatelliteGroup, number>>): void;
+  /** 読み込み失敗時のメッセージを表示する */
+  setBulkLoadError(message: string): void;
+  /** 地図がズームインしている間だけ「全体表示に戻す」ボタンを出す */
+  setZoomed(zoomed: boolean): void;
 }
 
 export function createUi(satellites: SatelliteObject[], callbacks: UiCallbacks): Ui {
@@ -48,6 +73,15 @@ export function createUi(satellites: SatelliteObject[], callbacks: UiCallbacks):
   locateStatus.id = "locate-status";
   root.appendChild(locateStatus);
 
+  // --- 全体表示に戻すボタン(地図モードでズームインしている時だけ表示) ---
+  const resetZoomButton = document.createElement("button");
+  resetZoomButton.id = "reset-zoom-button";
+  resetZoomButton.type = "button";
+  resetZoomButton.textContent = "🌐 全体表示に戻す";
+  resetZoomButton.style.display = "none";
+  resetZoomButton.addEventListener("click", () => callbacks.onResetZoom());
+  root.appendChild(resetZoomButton);
+
   function setMode(mode: "3d" | "map"): void {
     root.classList.toggle("mode-map", mode === "map");
     toggleViewButton.textContent = mode === "map" ? "🌍 3D表示に切替" : "🗺️ 地図表示に切替";
@@ -56,6 +90,10 @@ export function createUi(satellites: SatelliteObject[], callbacks: UiCallbacks):
   function setLocateStatus(message: string | null): void {
     locateStatus.textContent = message ?? "";
     locateStatus.style.display = message ? "block" : "none";
+  }
+
+  function setZoomed(zoomed: boolean): void {
+    resetZoomButton.style.display = zoomed ? "block" : "none";
   }
 
   // --- フィルターパネル(検索 + 表示/非表示チェックボックス) ---
@@ -100,5 +138,81 @@ export function createUi(satellites: SatelliteObject[], callbacks: UiCallbacks):
     }
   });
 
-  return { showSelection, setMode, setLocateStatus };
+  // --- 大量衛星セクション(グループ表示切替 + 表示密度) ---
+  const bulkSection = document.createElement("div");
+  bulkSection.id = "bulk-section";
+  panel.appendChild(bulkSection);
+
+  const bulkProgress = document.createElement("div");
+  bulkProgress.id = "bulk-progress";
+  bulkProgress.textContent = "その他多数の衛星を読み込み中…";
+  bulkSection.appendChild(bulkProgress);
+
+  const bulkControls = document.createElement("div");
+  bulkControls.id = "bulk-controls";
+  bulkControls.style.display = "none";
+  bulkSection.appendChild(bulkControls);
+
+  const densityRow = document.createElement("label");
+  densityRow.className = "density-row";
+  densityRow.append("表示数: ");
+  const densitySelect = document.createElement("select");
+  for (const option of DENSITY_OPTIONS) {
+    const opt = document.createElement("option");
+    opt.value = String(option.stride);
+    opt.textContent = option.label;
+    densitySelect.appendChild(opt);
+  }
+  densitySelect.addEventListener("change", () => {
+    callbacks.onDensityChange(Number(densitySelect.value));
+  });
+  densityRow.appendChild(densitySelect);
+  bulkControls.appendChild(densityRow);
+
+  const groupList = document.createElement("ul");
+  groupList.id = "group-list";
+  bulkControls.appendChild(groupList);
+
+  function setBulkLoadProgress(loaded: number, total: number): void {
+    bulkProgress.textContent = `その他多数の衛星を読み込み中… ${loaded.toLocaleString()} / ${total.toLocaleString()}`;
+  }
+
+  function setBulkLoadComplete(counts: Partial<Record<SatelliteGroup, number>>): void {
+    bulkProgress.style.display = "none";
+    bulkControls.style.display = "";
+
+    for (const [group, label] of Object.entries(GROUP_LABELS) as [SatelliteGroup, string][]) {
+      const count = counts[group] ?? 0;
+      if (count === 0) continue;
+
+      const li = document.createElement("li");
+      const rowLabel = document.createElement("label");
+
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.checked = true;
+      checkbox.addEventListener("change", () => {
+        callbacks.onGroupToggle(group, checkbox.checked);
+      });
+
+      rowLabel.appendChild(checkbox);
+      rowLabel.append(`${label} (${count.toLocaleString()})`);
+      li.appendChild(rowLabel);
+      groupList.appendChild(li);
+    }
+  }
+
+  function setBulkLoadError(message: string): void {
+    bulkProgress.textContent = message;
+  }
+
+  return {
+    showSelection,
+    setMode,
+    setLocateStatus,
+    setBulkLoadProgress,
+    setBulkLoadComplete,
+    setBulkLoadError,
+    setZoomed,
+  };
 }

@@ -4,6 +4,13 @@ import { createTleSatellite, type SatelliteObject } from "./satellite.ts";
 import { SAMPLE_TLE_LIST } from "./tle-data.ts";
 import { createUi } from "./ui.ts";
 import { createMapView } from "./map.ts";
+import { createPointCloud } from "./point-cloud.ts";
+import {
+  loadBulkSatellites,
+  getCatalogNumber,
+  type BulkSatelliteRecord,
+  type SatelliteGroup,
+} from "./bulk-satellites.ts";
 import "./style.css";
 
 const EARTH_RADIUS = 1;
@@ -61,6 +68,62 @@ for (const sat of satellites) {
   scene.add(sat.mesh);
 }
 
+// --- その他多数の衛星(Starlink等を含む全アクティブ衛星、点群として一括描画) ---
+const pointCloud = createPointCloud();
+scene.add(pointCloud.points);
+
+let allBulkRecords: BulkSatelliteRecord[] = [];
+let visibleBulkRecords: BulkSatelliteRecord[] = [];
+const enabledGroups = new Set<SatelliteGroup>(["starlink", "oneweb", "iridium", "gnss", "other"]);
+let densityStride = 1;
+
+function recomputeVisibleBulkRecords(): void {
+  const byGroup = new Map<SatelliteGroup, BulkSatelliteRecord[]>();
+  for (const record of allBulkRecords) {
+    if (!enabledGroups.has(record.group)) continue;
+    const arr = byGroup.get(record.group);
+    if (arr) arr.push(record);
+    else byGroup.set(record.group, [record]);
+  }
+
+  visibleBulkRecords = [];
+  for (const arr of byGroup.values()) {
+    for (let i = 0; i < arr.length; i += densityStride) {
+      visibleBulkRecords.push(arr[i]);
+    }
+  }
+  pointCloud.setRecords(visibleBulkRecords);
+}
+
+function onGroupToggle(group: SatelliteGroup, enabled: boolean): void {
+  if (enabled) enabledGroups.add(group);
+  else enabledGroups.delete(group);
+  recomputeVisibleBulkRecords();
+}
+
+function onDensityChange(stride: number): void {
+  densityStride = stride;
+  recomputeVisibleBulkRecords();
+}
+
+async function loadBulk(): Promise<void> {
+  const excludeCatalogNumbers = new Set(
+    SAMPLE_TLE_LIST.map((entry) => getCatalogNumber(entry.line1)),
+  );
+  const records = await loadBulkSatellites({
+    excludeCatalogNumbers,
+    onProgress: (loaded, total) => ui.setBulkLoadProgress(loaded, total),
+  });
+  allBulkRecords = records;
+
+  const counts: Partial<Record<SatelliteGroup, number>> = {};
+  for (const record of records) {
+    counts[record.group] = (counts[record.group] ?? 0) + 1;
+  }
+  ui.setBulkLoadComplete(counts);
+  recomputeVisibleBulkRecords();
+}
+
 // --- 衛星の選択状態(3Dビュー・地図ビュー共通) ---
 let selected: SatelliteObject | null = null;
 
@@ -94,8 +157,11 @@ function locateMe(): void {
   ui.setLocateStatus("取得中…");
   navigator.geolocation.getCurrentPosition(
     (position) => {
-      mapView.setOwnLocation(position.coords.latitude, position.coords.longitude);
+      const { latitude, longitude } = position.coords;
+      mapView.setOwnLocation(latitude, longitude);
+      mapView.zoomToLocation(latitude, longitude);
       ui.setLocateStatus(null);
+      ui.setZoomed(mapView.isZoomed());
     },
     (error) => {
       ui.setLocateStatus(`位置情報を取得できませんでした(${error.message})`);
@@ -104,14 +170,30 @@ function locateMe(): void {
   );
 }
 
+function resetZoom(): void {
+  mapView.resetZoom();
+  ui.setZoomed(mapView.isZoomed());
+}
+
 // --- 地図ビュー ---
 const mapView = createMapView(selectSatellite);
 mapView.container.style.display = "none";
 document.body.appendChild(mapView.container);
 
 // --- UI(検索/表示切替パネル、選択中の衛星名ラベル、モード切替・現在地ボタン) ---
-const ui = createUi(satellites, { onToggleView: toggleView, onLocateMe: locateMe });
+const ui = createUi(satellites, {
+  onToggleView: toggleView,
+  onLocateMe: locateMe,
+  onResetZoom: resetZoom,
+  onGroupToggle,
+  onDensityChange,
+});
 ui.setMode(mode);
+
+loadBulk().catch((error: unknown) => {
+  console.error("衛星データの読み込みに失敗しました", error);
+  ui.setBulkLoadError("その他多数の衛星の読み込みに失敗しました");
+});
 
 // --- 衛星の選択(3Dビュー: タップ/クリック) ---
 const raycaster = new THREE.Raycaster();
@@ -167,7 +249,11 @@ function animate() {
   for (const sat of satellites) {
     sat.update(simulatedDate);
   }
+  pointCloud.update(simulatedDate);
   mapView.updateMarkers(satellites, selected);
+  if (mode === "map") {
+    mapView.updateBulkMarkers(visibleBulkRecords);
+  }
 
   earth.rotation.y += 0.001;
   controls.update();

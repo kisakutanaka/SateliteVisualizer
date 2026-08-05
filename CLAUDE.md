@@ -13,6 +13,32 @@ No LICENSE file yet — the user has deliberately deferred that decision (repo w
 - **satellite.js is pinned to `6.0.2`**, not latest. Versions 7.x bundle a WASM/multi-threaded propagator whose worker build breaks Vite's production build (`Top-level await ... iife` error via `worker-import-meta-url`). 6.0.2 is the last pure-JS release and has no such issue — don't upgrade past it without re-testing `npm run build`.
 - **Map rendering (`src/map.ts`) uses `world-atlas` + `d3-geo` + `topojson-client`**, not OpenStreetMap tiles. The land outlines are Natural Earth data (public domain) bundled at build time — no runtime network dependency, no OSM tile-usage-policy/attribution concerns. Keep it this way; don't switch to live OSM/Leaflet tiles without discussing licensing/ToS with the user first.
 - **Own-location on the map uses `navigator.geolocation`** (device GPS), not a geocoding API. Place-name search was intentionally deferred — a geocoder (e.g. Nominatim) would need ToS/rate-limit review before adding.
+- **Map land data resolution is variable/lazy** (`src/map.ts`): `world-atlas`'s 110m data (55KB, bundled statically) is used for the default world view; the 50m data (~740KB) is fetched via dynamic `import()` — a separate code-split chunk — only once the map is zoomed past `k > 3` (`ensureHighResLand()`). Don't switch the default world view to 50m/10m — that would cost every visitor the extra download even if they never zoom in.
+
+## Bulk satellite rendering (~16,000 satellites)
+
+`public/data/active-satellites.tle` is a **static snapshot** of CelesTrak's full "active satellites" group (fetched once on 2026-08-05, ~2.6MB raw TLE text, ~880KB gzipped — GitHub Pages serves gzip automatically). It is fetched same-origin at runtime by `src/bulk-satellites.ts` and parsed in yielding batches so the main thread doesn't block.
+
+**Why a static snapshot instead of fetching CelesTrak at runtime:** confirmed by testing that CelesTrak's `gp.php?GROUP=...` bulk endpoint 403s a client IP after a handful of requests in quick succession. If every visitor's browser fetched it live, visitors sharing a network (e.g. a museum's wifi) would start getting blocked for each other. Do not switch this to a runtime `fetch()` to celestrak.org without solving that problem first (e.g. a server-side proxy — which would break the "no backend" design principle — or a much longer client-side cache).
+
+**Staleness:** a TLE's accuracy decays with distance from its embedded epoch (worse for low-drag-affected LEO objects like Starlink). The snapshot is dated in a comment at the top of `src/bulk-satellites.ts` — refresh it by re-fetching `https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=TLE` (from a non-browser context, e.g. `curl`, to sidestep CORS/rate-limit quirks tied to the `Origin` header) and overwriting the file. There's no automated refresh (e.g. a scheduled GitHub Action) yet — that's a reasonable future addition if staleness becomes a problem, but don't add it speculatively.
+
+**Rendering architecture** (this scale breaks the per-satellite-Mesh / per-marker-DOM-node approach used for the curated list):
+- 3D view: all bulk satellites share one `THREE.Points` (`src/point-cloud.ts`) — a single draw call, not one Mesh per satellite.
+- Map view: bulk satellites are drawn on a `<canvas>` layer (`src/map.ts`), not SVG DOM circles — thousands of DOM nodes redrawn every frame would stall the main thread.
+- Only the curated/named list (`src/satellite.ts` objects) is individually selectable/raycastable and gets SVG markers on the map. The bulk cloud is display-only by design (no per-point click target) — that was a deliberate scope cut, not an oversight.
+- SGP4 propagation for the full bulk set is spread across ~30 frames in round-robin (`UPDATE_SLICES` in `point-cloud.ts`) rather than recomputed every frame, to bound per-frame CPU cost. Measured performance (desktop Chromium, full ~16k satellites, all groups on): 120fps 3D / 118fps map, load+parse+group ~640ms — comfortable headroom, but this hasn't been measured on an actual older iPhone.
+- The UI's density selector (`DENSITY_OPTIONS` in `src/ui.ts`) lets the user stride-sample down from "全部" if a device struggles, applied per-group so small groups (e.g. Iridium, 80 satellites) don't vanish at low density. The map view gets visually cluttered (land obscured) at full density with all groups on — that's expected, not a bug; the density control exists partly for that reason.
+
+## Map zoom/pan (`src/map.ts`)
+
+The map view supports pinch-zoom, wheel-zoom, and drag-pan, plus an auto-zoom triggered by "現在地を表示" (zooms to ~500km across, centered on the user, latitude-corrected for equirectangular longitude compression — see the `k = EARTH_CIRCUMFERENCE_KM * cos(lat) / LOCATE_ZOOM_TARGET_KM` formula in `zoomToLocation`).
+
+**Two different transform strategies are used for different layers, deliberately:**
+- The land `<path>` is wrapped in a `<g>` with an SVG `transform="translate(x,y) scale(k)"` — cheap (no path-geometry recomputation) and correct because the land shape has no stroke that would visually distort under scaling.
+- Satellite markers (curated SVG circles, bulk canvas dots, own-location marker) are **not** put inside a scaled group — their `cx`/`cy` (or canvas draw position) are recomputed every update via `worldToScreen()`, keeping their radius constant in screen pixels regardless of zoom. If you add a new marker type to the map, follow this pattern (manual `worldToScreen`), not the land path's group-transform pattern — otherwise it'll balloon to a huge circle at high zoom.
+
+Pan/zoom is implemented with the raw Pointer Events API (multi-pointer tracking for pinch), not a library — the gesture math (zoom-at-cursor, zoom-at-pinch-midpoint) is in `map.ts`'s pointerdown/pointermove handlers.
 
 ## Commands
 
