@@ -1,8 +1,12 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { createTleSatellite } from "./satellite.ts";
+import { SAMPLE_TLE } from "./tle-data.ts";
 import "./style.css";
 
 const EARTH_RADIUS = 1;
+/** 実時間に対する軌道シミュレーションの速度倍率(教育目的で動きを見やすくするため) */
+const TIME_SCALE = 200;
 
 const app = document.querySelector<HTMLDivElement>("#app")!;
 app.innerHTML = "";
@@ -40,31 +44,16 @@ const sunLight = new THREE.DirectionalLight(0xffffff, 1.5);
 sunLight.position.set(5, 3, 5);
 scene.add(sunLight);
 
-// --- 星空の背景 ---
-function createStarField(): THREE.Points {
-  const starCount = 2000;
-  const positions = new Float32Array(starCount * 3);
-  for (let i = 0; i < starCount; i++) {
-    const radius = 50 + Math.random() * 50;
-    const theta = Math.random() * Math.PI * 2;
-    const phi = Math.acos(2 * Math.random() - 1);
-    positions[i * 3] = radius * Math.sin(phi) * Math.cos(theta);
-    positions[i * 3 + 1] = radius * Math.sin(phi) * Math.sin(theta);
-    positions[i * 3 + 2] = radius * Math.cos(phi);
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-  const material = new THREE.PointsMaterial({ color: 0xffffff, size: 0.15 });
-  return new THREE.Points(geometry, material);
-}
-scene.add(createStarField());
-
 // --- 地球 ---
 const earth = new THREE.Mesh(
   new THREE.SphereGeometry(EARTH_RADIUS, 64, 64),
   new THREE.MeshStandardMaterial({ color: 0x2255aa, roughness: 0.8 }),
 );
 scene.add(earth);
+
+// --- 人工衛星 ---
+const iss = createTleSatellite(SAMPLE_TLE.name, SAMPLE_TLE.line1, SAMPLE_TLE.line2);
+scene.add(iss.mesh);
 
 // --- リサイズ対応 ---
 window.addEventListener("resize", () => {
@@ -74,8 +63,15 @@ window.addEventListener("resize", () => {
 });
 
 // --- アニメーションループ ---
+const simulationStart = { real: performance.now(), sim: Date.now() };
+
 function animate() {
   requestAnimationFrame(animate);
+
+  const elapsedRealMs = performance.now() - simulationStart.real;
+  const simulatedDate = new Date(simulationStart.sim + elapsedRealMs * TIME_SCALE);
+  iss.update(simulatedDate);
+
   earth.rotation.y += 0.001;
   controls.update();
   renderer.render(scene, camera);

@@ -6,6 +6,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Scaffolded with Vite + TypeScript (vanilla-ts template) and Three.js. Implementation follows [STEP.md](STEP.md); check it for what's done and what's next.
 
+No LICENSE file yet — the user has deliberately deferred that decision (repo will be public). Don't add one without asking. All dependencies chosen so far are MIT/Apache-2.0, so the choice stays unconstrained.
+
+## Dependencies of note
+
+- **satellite.js is pinned to `6.0.2`**, not latest. Versions 7.x bundle a WASM/multi-threaded propagator whose worker build breaks Vite's production build (`Top-level await ... iife` error via `worker-import-meta-url`). 6.0.2 is the last pure-JS release and has no such issue — don't upgrade past it without re-testing `npm run build`.
+
 ## Commands
 
 - `npm run dev` — start the Vite dev server
