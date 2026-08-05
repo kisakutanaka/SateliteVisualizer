@@ -11,6 +11,8 @@ No LICENSE file yet — the user has deliberately deferred that decision (repo w
 ## Dependencies of note
 
 - **satellite.js is pinned to `6.0.2`**, not latest. Versions 7.x bundle a WASM/multi-threaded propagator whose worker build breaks Vite's production build (`Top-level await ... iife` error via `worker-import-meta-url`). 6.0.2 is the last pure-JS release and has no such issue — don't upgrade past it without re-testing `npm run build`.
+- **Map rendering (`src/map.ts`) uses `world-atlas` + `d3-geo` + `topojson-client`**, not OpenStreetMap tiles. The land outlines are Natural Earth data (public domain) bundled at build time — no runtime network dependency, no OSM tile-usage-policy/attribution concerns. Keep it this way; don't switch to live OSM/Leaflet tiles without discussing licensing/ToS with the user first.
+- **Own-location on the map uses `navigator.geolocation`** (device GPS), not a geocoding API. Place-name search was intentionally deferred — a geocoder (e.g. Nominatim) would need ToS/rate-limit review before adding.
 
 ## Commands
 

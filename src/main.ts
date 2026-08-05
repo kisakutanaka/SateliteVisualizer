@@ -3,6 +3,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { createTleSatellite, type SatelliteObject } from "./satellite.ts";
 import { SAMPLE_TLE_LIST } from "./tle-data.ts";
 import { createUi } from "./ui.ts";
+import { createMapView } from "./map.ts";
 import "./style.css";
 
 const EARTH_RADIUS = 1;
@@ -60,13 +61,8 @@ for (const sat of satellites) {
   scene.add(sat.mesh);
 }
 
-// --- UI(検索/表示切替パネル、選択中の衛星名ラベル) ---
-const ui = createUi(satellites);
-
-// --- 衛星の選択(タップ/クリック) ---
+// --- 衛星の選択状態(3Dビュー・地図ビュー共通) ---
 let selected: SatelliteObject | null = null;
-const raycaster = new THREE.Raycaster();
-const pointer = new THREE.Vector2();
 
 function selectSatellite(next: SatelliteObject | null): void {
   if (selected === next) return;
@@ -75,6 +71,51 @@ function selectSatellite(next: SatelliteObject | null): void {
   selected?.setSelected(true);
   ui.showSelection(selected?.name ?? null);
 }
+
+// --- 表示モード(3Dビュー / 地図ビュー)の切り替え ---
+let mode: "3d" | "map" = "3d";
+
+function toggleView(): void {
+  mode = mode === "3d" ? "map" : "3d";
+  app.style.display = mode === "3d" ? "" : "none";
+  mapView.container.style.display = mode === "map" ? "" : "none";
+  ui.setMode(mode);
+  if (mode === "map") {
+    mapView.resize();
+  }
+}
+
+// --- 現在地の取得(GPS) ---
+function locateMe(): void {
+  if (!("geolocation" in navigator)) {
+    ui.setLocateStatus("この端末は位置情報に対応していません");
+    return;
+  }
+  ui.setLocateStatus("取得中…");
+  navigator.geolocation.getCurrentPosition(
+    (position) => {
+      mapView.setOwnLocation(position.coords.latitude, position.coords.longitude);
+      ui.setLocateStatus(null);
+    },
+    (error) => {
+      ui.setLocateStatus(`位置情報を取得できませんでした(${error.message})`);
+    },
+    { enableHighAccuracy: false, timeout: 10000 },
+  );
+}
+
+// --- 地図ビュー ---
+const mapView = createMapView(selectSatellite);
+mapView.container.style.display = "none";
+document.body.appendChild(mapView.container);
+
+// --- UI(検索/表示切替パネル、選択中の衛星名ラベル、モード切替・現在地ボタン) ---
+const ui = createUi(satellites, { onToggleView: toggleView, onLocateMe: locateMe });
+ui.setMode(mode);
+
+// --- 衛星の選択(3Dビュー: タップ/クリック) ---
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
 
 // カメラ回転のドラッグ操作とタップ選択を区別するため、
 // pointerdown から pointerup までの移動量が小さい場合のみ選択とみなす
@@ -110,6 +151,9 @@ window.addEventListener("resize", () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  if (mode === "map") {
+    mapView.resize();
+  }
 });
 
 // --- アニメーションループ ---
@@ -123,6 +167,7 @@ function animate() {
   for (const sat of satellites) {
     sat.update(simulatedDate);
   }
+  mapView.updateMarkers(satellites, selected);
 
   earth.rotation.y += 0.001;
   controls.update();
