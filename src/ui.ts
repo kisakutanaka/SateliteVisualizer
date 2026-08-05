@@ -14,12 +14,28 @@ export const DENSITY_OPTIONS: DensityOption[] = [
   { label: "少なめ", stride: 40 },
 ];
 
+export interface TimeScaleOption {
+  label: string;
+  scale: number;
+}
+
+export const TIME_SCALE_OPTIONS: TimeScaleOption[] = [
+  { label: "実時間", scale: 1 },
+  { label: "60倍", scale: 60 },
+  { label: "200倍(標準)", scale: 200 },
+  { label: "600倍", scale: 600 },
+  { label: "3600倍", scale: 3600 },
+  { label: "10800倍", scale: 10800 },
+];
+export const DEFAULT_TIME_SCALE = 200;
+
 export interface UiCallbacks {
   onToggleView(): void;
   onLocateMe(): void;
   onResetZoom(): void;
   onGroupToggle(group: SatelliteGroup, enabled: boolean): void;
   onDensityChange(stride: number): void;
+  onTimeScaleChange(scale: number): void;
 }
 
 export interface Ui {
@@ -100,6 +116,24 @@ export function createUi(satellites: SatelliteObject[], callbacks: UiCallbacks):
   const panel = document.createElement("div");
   panel.id = "filter-panel";
   root.appendChild(panel);
+
+  // --- シミュレーション速度 ---
+  const speedRow = document.createElement("label");
+  speedRow.className = "speed-row";
+  speedRow.append("速さ: ");
+  const speedSelect = document.createElement("select");
+  for (const option of TIME_SCALE_OPTIONS) {
+    const opt = document.createElement("option");
+    opt.value = String(option.scale);
+    opt.textContent = option.label;
+    if (option.scale === DEFAULT_TIME_SCALE) opt.selected = true;
+    speedSelect.appendChild(opt);
+  }
+  speedSelect.addEventListener("change", () => {
+    callbacks.onTimeScaleChange(Number(speedSelect.value));
+  });
+  speedRow.appendChild(speedSelect);
+  panel.appendChild(speedRow);
 
   const searchInput = document.createElement("input");
   searchInput.type = "search";

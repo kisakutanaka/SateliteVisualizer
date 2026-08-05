@@ -122,7 +122,8 @@ canvas {
   color: rgba(255, 255, 255, 0.7);
 }
 
-.density-row {
+.density-row,
+.speed-row {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -130,7 +131,13 @@ canvas {
   font-size: 13px;
 }
 
-.density-row select {
+.speed-row {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.2);
+  padding-bottom: 8px;
+}
+
+.density-row select,
+.speed-row select {
   background: rgba(255, 255, 255, 0.1);
   color: #fff;
   border: 1px solid rgba(255, 255, 255, 0.25);

@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { createTleSatellite, type SatelliteObject } from "./satellite.ts";
 import { SAMPLE_TLE_LIST } from "./tle-data.ts";
-import { createUi } from "./ui.ts";
+import { createUi, DEFAULT_TIME_SCALE } from "./ui.ts";
 import { createMapView } from "./map.ts";
 import { createPointCloud } from "./point-cloud.ts";
 import {
@@ -14,8 +14,6 @@ import {
 import "./style.css";
 
 const EARTH_RADIUS = 1;
-/** 実時間に対する軌道シミュレーションの速度倍率(教育目的で動きを見やすくするため) */
-const TIME_SCALE = 200;
 
 const app = document.querySelector<HTMLDivElement>("#app")!;
 app.innerHTML = "";
@@ -187,6 +185,7 @@ const ui = createUi(satellites, {
   onResetZoom: resetZoom,
   onGroupToggle,
   onDensityChange,
+  onTimeScaleChange,
 });
 ui.setMode(mode);
 
@@ -239,13 +238,25 @@ window.addEventListener("resize", () => {
 });
 
 // --- アニメーションループ ---
-const simulationStart = { real: performance.now(), sim: Date.now() };
+/** 実時間に対する軌道シミュレーションの速度倍率(教育目的で動きを見やすくするため) */
+let timeScale = DEFAULT_TIME_SCALE;
+let simulationStart = { real: performance.now(), sim: Date.now() };
+
+function getSimulatedDate(): Date {
+  const elapsedRealMs = performance.now() - simulationStart.real;
+  return new Date(simulationStart.sim + elapsedRealMs * timeScale);
+}
+
+function onTimeScaleChange(nextScale: number): void {
+  // 現在のシミュレーション時刻を保ったまま速度だけ切り替える(急に時刻が飛ばないように)
+  simulationStart = { real: performance.now(), sim: getSimulatedDate().getTime() };
+  timeScale = nextScale;
+}
 
 function animate() {
   requestAnimationFrame(animate);
 
-  const elapsedRealMs = performance.now() - simulationStart.real;
-  const simulatedDate = new Date(simulationStart.sim + elapsedRealMs * TIME_SCALE);
+  const simulatedDate = getSimulatedDate();
   for (const sat of satellites) {
     sat.update(simulatedDate);
   }

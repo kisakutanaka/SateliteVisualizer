@@ -29,6 +29,8 @@ No LICENSE file yet — the user has deliberately deferred that decision (repo w
 - Only the curated/named list (`src/satellite.ts` objects) is individually selectable/raycastable and gets SVG markers on the map. The bulk cloud is display-only by design (no per-point click target) — that was a deliberate scope cut, not an oversight.
 - SGP4 propagation for the full bulk set is spread across ~30 frames in round-robin (`UPDATE_SLICES` in `point-cloud.ts`) rather than recomputed every frame, to bound per-frame CPU cost. Measured performance (desktop Chromium, full ~16k satellites, all groups on): 120fps 3D / 118fps map, load+parse+group ~640ms — comfortable headroom, but this hasn't been measured on an actual older iPhone.
 - The UI's density selector (`DENSITY_OPTIONS` in `src/ui.ts`) lets the user stride-sample down from "全部" if a device struggles, applied per-group so small groups (e.g. Iridium, 80 satellites) don't vanish at low density. The map view gets visually cluttered (land obscured) at full density with all groups on — that's expected, not a bug; the density control exists partly for that reason.
+- **Bulk satellite motion is smoothed by velocity extrapolation, not stored-position interpolation**: on a satellite's round-robin turn, `point-cloud.ts` keeps its ECI position+velocity from that SGP4 call; every frame in between, position is extrapolated as `lastPosition + velocity × dt` rather than jumping only every ~30 frames. This uses SGP4's own instantaneous velocity vector, so it follows the orbit's curve (unlike naively lerping straight between two sampled points) and has no antimeridian-wraparound bug (unlike interpolating lat/lon directly).
+  - **Geodetic lat/lon (map ground-track) is deliberately NOT extrapolated every frame** — only recomputed on each satellite's actual round-robin turn, same cadence as before. `eciToGeodetic` was measured to cost enough that calling it for all ~16k records every frame dropped 3D from 120fps to ~47fps. Position (used by the 3D view, the more prominent "wow" display) gets the smooth per-frame treatment because it's cheap (a few multiply-adds); geodetic conversion does not. If the map's satellite dots ever need smoother ground-tracks too, profile before extrapolating geodetic per-frame — don't just copy the position approach.
 
 ## Map zoom/pan (`src/map.ts`)
 
@@ -39,6 +41,10 @@ The map view supports pinch-zoom, wheel-zoom, and drag-pan, plus an auto-zoom tr
 - Satellite markers (curated SVG circles, bulk canvas dots, own-location marker) are **not** put inside a scaled group — their `cx`/`cy` (or canvas draw position) are recomputed every update via `worldToScreen()`, keeping their radius constant in screen pixels regardless of zoom. If you add a new marker type to the map, follow this pattern (manual `worldToScreen`), not the land path's group-transform pattern — otherwise it'll balloon to a huge circle at high zoom.
 
 Pan/zoom is implemented with the raw Pointer Events API (multi-pointer tracking for pinch), not a library — the gesture math (zoom-at-cursor, zoom-at-pinch-midpoint) is in `map.ts`'s pointerdown/pointermove handlers.
+
+## Simulation speed (`timeScale` in `main.ts`)
+
+User-adjustable via the "速さ" `<select>` in `src/ui.ts` (`TIME_SCALE_OPTIONS`), not a fixed constant. `main.ts` derives the simulated `Date` fed to every satellite's `update()` from `{ real: performance.now(), sim: <epoch ms> }` plus `elapsedRealMs * timeScale` (see `getSimulatedDate()`). When the speed changes, `onTimeScaleChange()` re-anchors that pair to the *current* simulated instant before swapping `timeScale` — this is what prevents the simulated clock from jumping when you change speed mid-session. If you touch this logic, preserve that re-anchoring; recomputing from the original start time with a new multiplier would cause a visible time jump.
 
 ## Commands
 
