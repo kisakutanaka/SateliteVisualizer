@@ -248,6 +248,18 @@ canvas {
   fill: #ffffff;
 }
 
+#map-view .satellite-label {
+  fill: #ffffff;
+  font-size: 12px;
+  font-family: system-ui, -apple-system, sans-serif;
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.75);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  pointer-events: none;
+  dominant-baseline: middle;
+}
+
 #map-view .own-location-marker {
   fill: #4da6ff;
   stroke: #ffffff;

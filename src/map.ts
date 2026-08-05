@@ -7,7 +7,16 @@ import type { BulkSatelliteRecord } from "./bulk-satellites.ts";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const BULK_DOT_COLOR = "rgba(255, 204, 51, 0.7)";
-const BULK_DOT_RADIUS_PX = 1.4;
+const BULK_DOT_BASE_RADIUS_PX = 1.4;
+const BULK_DOT_MAX_RADIUS_BONUS_PX = 3;
+
+const MARKER_BASE_RADIUS_PX = 4;
+const MARKER_SELECTED_RADIUS_BONUS_PX = 2;
+const MARKER_MAX_ZOOM_RADIUS_BONUS_PX = 10;
+const OWN_MARKER_BASE_RADIUS_PX = 6;
+
+/** このズーム倍率を超えたら、名前付き衛星にラベルを表示する(世界表示では数が多く読めないため) */
+const LABEL_MIN_ZOOM = 5;
 
 /** 赤道での地球の円周(km)。ズーム倍率から「実際に何km四方見えているか」を逆算するのに使う */
 const EARTH_CIRCUMFERENCE_KM = 40075;
@@ -65,8 +74,8 @@ export function createMapView(onSelect: (satellite: SatelliteObject) => void): M
   const ctx = canvas.getContext("2d")!;
 
   // --- レイヤー3(最前面): 名前付き衛星のマーカー(クリック選択可能) + 自分の位置 ---
-  // マーカーは画面上で常に一定サイズに見せたいので、g のtransformではなく
-  // 各マーカーの cx/cy を毎回 worldToScreen() で計算し直す。
+  // 地図(陸地)のように g のtransformで一律に拡縮すると文字やストロークまで歪んでしまうため、
+  // 各マーカーの cx/cy/r を毎回 worldToScreen() 等で計算し直す(サイズはズームに応じて別途調整する)。
   const overlaySvg = document.createElementNS(SVG_NS, "svg");
   container.appendChild(overlaySvg);
 
@@ -100,7 +109,7 @@ export function createMapView(onSelect: (satellite: SatelliteObject) => void): M
   let path: GeoPath = geoPath(projection);
   let width = 0;
   let height = 0;
-  const markerEls = new Map<SatelliteObject, SVGCircleElement>();
+  const markerEls = new Map<SatelliteObject, { circle: SVGCircleElement; label: SVGTextElement }>();
 
   const view: ViewTransform = { k: 1, x: 0, y: 0 };
   let ownLocation: { lat: number; lon: number } | null = null;
@@ -116,6 +125,11 @@ export function createMapView(onSelect: (satellite: SatelliteObject) => void): M
   /** 投影後の「基準」座標(ズーム前)を、現在のズーム/パンを適用した画面座標に変換する */
   function worldToScreen([wx, wy]: WorldPoint): WorldPoint {
     return [wx * view.k + view.x, wy * view.k + view.y];
+  }
+
+  /** ズームインしているほどマーカーを大きくする(上限あり)。世界表示(k=1)では0 */
+  function zoomRadiusBonus(maxBonus: number): number {
+    return Math.min(Math.log2(Math.max(view.k, 1)) * 2, maxBonus);
   }
 
   function setTransform(next: ViewTransform): void {
@@ -154,35 +168,50 @@ export function createMapView(onSelect: (satellite: SatelliteObject) => void): M
   }
 
   function updateMarkers(satellites: SatelliteObject[], selected: SatelliteObject | null): void {
+    const radius = MARKER_BASE_RADIUS_PX + zoomRadiusBonus(MARKER_MAX_ZOOM_RADIUS_BONUS_PX);
+    const showLabels = view.k > LABEL_MIN_ZOOM;
+
     for (const sat of satellites) {
       let el = markerEls.get(sat);
       if (!el) {
-        el = document.createElementNS(SVG_NS, "circle");
-        el.setAttribute("class", "satellite-marker");
-        el.setAttribute("r", "4");
-        el.addEventListener("click", () => onSelect(sat));
-        markersGroup.appendChild(el);
+        const circle = document.createElementNS(SVG_NS, "circle");
+        circle.setAttribute("class", "satellite-marker");
+        circle.addEventListener("click", () => onSelect(sat));
+        markersGroup.appendChild(circle);
+
+        const label = document.createElementNS(SVG_NS, "text");
+        label.setAttribute("class", "satellite-label");
+        label.textContent = sat.name;
+        markersGroup.appendChild(label);
+
+        el = { circle, label };
         markerEls.set(sat, el);
       }
 
       const visible = sat.mesh.visible && sat.geodetic !== null;
-      el.style.display = visible ? "" : "none";
+      el.circle.style.display = visible ? "" : "none";
+      el.label.style.display = visible && showLabels ? "" : "none";
       const isSelected = sat === selected;
-      el.classList.toggle("selected", isSelected);
-      el.setAttribute("r", isSelected ? "6" : "4");
+      el.circle.classList.toggle("selected", isSelected);
+      el.circle.setAttribute("r", String(isSelected ? radius + MARKER_SELECTED_RADIUS_BONUS_PX : radius));
       if (!visible || !sat.geodetic) continue;
 
       const p = project(sat.geodetic.lat, sat.geodetic.lon);
       if (!p) continue;
       const [sx, sy] = worldToScreen(p);
-      el.setAttribute("cx", String(sx));
-      el.setAttribute("cy", String(sy));
+      el.circle.setAttribute("cx", String(sx));
+      el.circle.setAttribute("cy", String(sy));
+      if (showLabels) {
+        el.label.setAttribute("x", String(sx + radius + 4));
+        el.label.setAttribute("y", String(sy + 4));
+      }
     }
   }
 
   function updateBulkMarkers(records: readonly BulkSatelliteRecord[]): void {
     if (width === 0 || height === 0) return;
 
+    const radius = BULK_DOT_BASE_RADIUS_PX + zoomRadiusBonus(BULK_DOT_MAX_RADIUS_BONUS_PX);
     ctx.clearRect(0, 0, width, height);
     ctx.fillStyle = BULK_DOT_COLOR;
     for (const record of records) {
@@ -191,12 +220,13 @@ export function createMapView(onSelect: (satellite: SatelliteObject) => void): M
       const [sx, sy] = worldToScreen(p);
       if (sx < -10 || sx > width + 10 || sy < -10 || sy > height + 10) continue; // 画面外は描画しない
       ctx.beginPath();
-      ctx.arc(sx, sy, BULK_DOT_RADIUS_PX, 0, Math.PI * 2);
+      ctx.arc(sx, sy, radius, 0, Math.PI * 2);
       ctx.fill();
     }
   }
 
   function refreshOwnMarkerPosition(): void {
+    ownMarker.setAttribute("r", String(OWN_MARKER_BASE_RADIUS_PX + zoomRadiusBonus(MARKER_MAX_ZOOM_RADIUS_BONUS_PX)));
     if (!ownLocation) return;
     const p = project(ownLocation.lat, ownLocation.lon);
     if (!p) return;
