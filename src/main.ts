@@ -131,6 +131,26 @@ function selectSatellite(next: SatelliteObject | null): void {
   selected = next;
   selected?.setSelected(true);
   ui.showSelection(selected?.name ?? null);
+  if (following) setFollowing(false); // 選択が変わったら追従は一旦解除する
+}
+
+// --- 地図モード: 選択中の衛星への追従 ---
+let following = false;
+
+function setFollowing(next: boolean): void {
+  following = next;
+  ui.setFollowActive(following);
+}
+
+function toggleFollow(): void {
+  if (!selected) return;
+  if (following) {
+    setFollowing(false);
+    return;
+  }
+  const geo = selected.geodetic;
+  if (geo) mapView.zoomToLocation(geo.lat, geo.lon); // 追従開始時に一度クローズアップする
+  setFollowing(true);
 }
 
 // --- 表示モード(3Dビュー / 地図ビュー)の切り替え ---
@@ -174,7 +194,9 @@ function resetZoom(): void {
 }
 
 // --- 地図ビュー ---
-const mapView = createMapView(selectSatellite);
+const mapView = createMapView(selectSatellite, () => {
+  if (following) setFollowing(false); // 手動でドラッグしたら追従を解除する
+});
 mapView.container.style.display = "none";
 document.body.appendChild(mapView.container);
 
@@ -183,6 +205,7 @@ const ui = createUi(satellites, {
   onToggleView: toggleView,
   onLocateMe: locateMe,
   onResetZoom: resetZoom,
+  onToggleFollow: toggleFollow,
   onGroupToggle,
   onDensityChange,
   onTimeScaleChange,
@@ -264,6 +287,9 @@ function animate() {
   mapView.updateMarkers(satellites, selected);
   if (mode === "map") {
     mapView.updateBulkMarkers(visibleBulkRecords);
+    if (following && selected?.geodetic) {
+      mapView.panTo(selected.geodetic.lat, selected.geodetic.lon);
+    }
   }
 
   earth.rotation.y += 0.001;

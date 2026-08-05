@@ -33,6 +33,7 @@ export interface UiCallbacks {
   onToggleView(): void;
   onLocateMe(): void;
   onResetZoom(): void;
+  onToggleFollow(): void;
   onGroupToggle(group: SatelliteGroup, enabled: boolean): void;
   onDensityChange(stride: number): void;
   onTimeScaleChange(scale: number): void;
@@ -53,6 +54,8 @@ export interface Ui {
   setBulkLoadError(message: string): void;
   /** 地図がズームインしている間だけ「全体表示に戻す」ボタンを出す */
   setZoomed(zoomed: boolean): void;
+  /** 追従モードのON/OFFに応じてボタンの見た目を切り替える */
+  setFollowActive(active: boolean): void;
 }
 
 export function createUi(satellites: SatelliteObject[], callbacks: UiCallbacks): Ui {
@@ -60,14 +63,29 @@ export function createUi(satellites: SatelliteObject[], callbacks: UiCallbacks):
   root.id = "ui-root";
   document.body.appendChild(root);
 
-  // --- 選択中の衛星名ラベル ---
+  // --- 選択中の衛星名ラベル + 追従ボタン(地図モードでのみCSSで表示) ---
   const selectionLabel = document.createElement("div");
   selectionLabel.id = "selection-label";
   root.appendChild(selectionLabel);
 
+  const selectionName = document.createElement("span");
+  selectionLabel.appendChild(selectionName);
+
+  const followButton = document.createElement("button");
+  followButton.id = "follow-button";
+  followButton.type = "button";
+  followButton.textContent = "🎯 追従";
+  followButton.addEventListener("click", () => callbacks.onToggleFollow());
+  selectionLabel.appendChild(followButton);
+
   function showSelection(name: string | null): void {
-    selectionLabel.textContent = name ?? "";
-    selectionLabel.style.display = name ? "block" : "none";
+    selectionName.textContent = name ?? "";
+    selectionLabel.style.display = name ? "flex" : "none";
+  }
+
+  function setFollowActive(active: boolean): void {
+    followButton.classList.toggle("active", active);
+    followButton.textContent = active ? "🎯 追従中" : "🎯 追従";
   }
 
   // --- 表示モード切替ボタン ---
@@ -248,5 +266,6 @@ export function createUi(satellites: SatelliteObject[], callbacks: UiCallbacks):
     setBulkLoadComplete,
     setBulkLoadError,
     setZoomed,
+    setFollowActive,
   };
 }

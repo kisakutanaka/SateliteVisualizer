@@ -45,13 +45,18 @@ export interface MapView {
   setOwnLocation(lat: number, lon: number): void;
   /** 指定した緯度経度を中心に、数百km四方程度までクローズアップする */
   zoomToLocation(lat: number, lon: number): void;
+  /** 現在のズーム倍率を保ったまま、指定した緯度経度が画面中央に来るようパンする(追従モード用) */
+  panTo(lat: number, lon: number): void;
   /** ズームを解除し、世界全体表示に戻す */
   resetZoom(): void;
   /** 現在ズームインしているか(「戻す」ボタンの表示切替に使う) */
   isZoomed(): boolean;
 }
 
-export function createMapView(onSelect: (satellite: SatelliteObject) => void): MapView {
+export function createMapView(
+  onSelect: (satellite: SatelliteObject) => void,
+  onManualPan: () => void,
+): MapView {
   const container = document.createElement("div");
   container.id = "map-view";
 
@@ -252,6 +257,12 @@ export function createMapView(onSelect: (satellite: SatelliteObject) => void): M
     setTransform({ k, x: width / 2 - p[0] * k, y: height / 2 - p[1] * k });
   }
 
+  function panTo(lat: number, lon: number): void {
+    const p = project(lat, lon);
+    if (!p || width === 0 || height === 0) return;
+    setTransform({ k: view.k, x: width / 2 - p[0] * view.k, y: height / 2 - p[1] * view.k });
+  }
+
   function resetZoom(): void {
     setTransform({ k: 1, x: 0, y: 0 });
   }
@@ -309,6 +320,7 @@ export function createMapView(onSelect: (satellite: SatelliteObject) => void): M
       const dy = event.clientY - dragLast.y;
       dragLast = { x: event.clientX, y: event.clientY };
       setTransform({ k: view.k, x: view.x + dx, y: view.y + dy });
+      onManualPan(); // 手動でドラッグしたら追従モードを解除する合図(main.ts側で判断)
     }
   });
 
@@ -348,6 +360,7 @@ export function createMapView(onSelect: (satellite: SatelliteObject) => void): M
     updateBulkMarkers,
     setOwnLocation,
     zoomToLocation,
+    panTo,
     resetZoom,
     isZoomed,
   };
