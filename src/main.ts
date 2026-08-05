@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { createTleSatellite } from "./satellite.ts";
-import { SAMPLE_TLE } from "./tle-data.ts";
+import { createTleSatellite, type SatelliteObject } from "./satellite.ts";
+import { SAMPLE_TLE_LIST } from "./tle-data.ts";
+import { createUi } from "./ui.ts";
 import "./style.css";
 
 const EARTH_RADIUS = 1;
@@ -52,8 +53,57 @@ const earth = new THREE.Mesh(
 scene.add(earth);
 
 // --- 人工衛星 ---
-const iss = createTleSatellite(SAMPLE_TLE.name, SAMPLE_TLE.line1, SAMPLE_TLE.line2);
-scene.add(iss.mesh);
+const satellites: SatelliteObject[] = SAMPLE_TLE_LIST.map((entry) =>
+  createTleSatellite(entry.name, entry.line1, entry.line2),
+);
+for (const sat of satellites) {
+  scene.add(sat.mesh);
+}
+
+// --- UI(検索/表示切替パネル、選択中の衛星名ラベル) ---
+const ui = createUi(satellites);
+
+// --- 衛星の選択(タップ/クリック) ---
+let selected: SatelliteObject | null = null;
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+
+function selectSatellite(next: SatelliteObject | null): void {
+  if (selected === next) return;
+  selected?.setSelected(false);
+  selected = next;
+  selected?.setSelected(true);
+  ui.showSelection(selected?.name ?? null);
+}
+
+// カメラ回転のドラッグ操作とタップ選択を区別するため、
+// pointerdown から pointerup までの移動量が小さい場合のみ選択とみなす
+const TAP_MOVE_THRESHOLD_PX = 6;
+let pointerDownPos: { x: number; y: number } | null = null;
+
+renderer.domElement.addEventListener("pointerdown", (event) => {
+  pointerDownPos = { x: event.clientX, y: event.clientY };
+});
+
+renderer.domElement.addEventListener("pointerup", (event) => {
+  if (!pointerDownPos) return;
+  const dx = event.clientX - pointerDownPos.x;
+  const dy = event.clientY - pointerDownPos.y;
+  pointerDownPos = null;
+  if (Math.hypot(dx, dy) > TAP_MOVE_THRESHOLD_PX) return; // ドラッグ操作とみなし選択しない
+
+  const rect = renderer.domElement.getBoundingClientRect();
+  pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+  pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+
+  raycaster.setFromCamera(pointer, camera);
+  const targets = satellites.filter((s) => s.mesh.visible).map((s) => s.mesh);
+  const hit = raycaster.intersectObjects(targets, false)[0];
+  const hitSatellite = hit
+    ? (satellites.find((s) => s.mesh === hit.object) ?? null)
+    : null;
+  selectSatellite(hitSatellite);
+});
 
 // --- リサイズ対応 ---
 window.addEventListener("resize", () => {
@@ -70,7 +120,9 @@ function animate() {
 
   const elapsedRealMs = performance.now() - simulationStart.real;
   const simulatedDate = new Date(simulationStart.sim + elapsedRealMs * TIME_SCALE);
-  iss.update(simulatedDate);
+  for (const sat of satellites) {
+    sat.update(simulatedDate);
+  }
 
   earth.rotation.y += 0.001;
   controls.update();
