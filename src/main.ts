@@ -150,6 +150,7 @@ function toggleFollow(): void {
   }
   const geo = selected.geodetic;
   if (geo) mapView.zoomToLocation(geo.lat, geo.lon); // 追従開始時に一度クローズアップする
+  ui.setZoomed(mapView.isZoomed());
   setFollowing(true);
 }
 
@@ -191,6 +192,7 @@ function locateMe(): void {
 function resetZoom(): void {
   mapView.resetZoom();
   ui.setZoomed(mapView.isZoomed());
+  if (following) setFollowing(false); // 全体表示に戻す=追従の意図とは矛盾するため解除する
 }
 
 // --- 地図ビュー ---

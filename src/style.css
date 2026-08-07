@@ -39,7 +39,9 @@ canvas {
   top: env(safe-area-inset-top, 0px);
   left: env(safe-area-inset-left, 0px);
   margin: 12px;
-  max-width: calc(100vw - 24px);
+  box-sizing: border-box; /* max-widthにpadding/borderを含めて、右上パネルとの衝突判定を正確にするため */
+  /* 右上のフィルターパネル(幅は最大 min(220px,45vw))と衝突しないよう、その分を差し引いた上限にする */
+  max-width: calc(100vw - min(220px, 45vw) - 48px);
   padding: 6px 14px;
   background: rgba(0, 0, 0, 0.6);
   border: 1px solid rgba(255, 255, 255, 0.25);
@@ -51,12 +53,16 @@ canvas {
 #selection-label span {
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0; /* flexアイテムはデフォルトで縮まないため、名前が長い時に楕円で切れるようにする */
 }
 
 /* 追従ボタンは地図モードでのみ表示(3Dビューでは地図の追従自体が意味を持たないため) */
 #follow-button {
   display: none;
-  padding: 3px 10px;
+  flex-shrink: 0;
+  min-height: 34px; /* タップしやすいよう指の当たり判定を確保する(見た目のパディングだけだと狭すぎるため) */
+  padding: 6px 12px;
   background: rgba(255, 255, 255, 0.15);
   border: 1px solid rgba(255, 255, 255, 0.35);
   border-radius: 999px;
@@ -64,6 +70,7 @@ canvas {
   font-size: 12px;
   cursor: pointer;
   pointer-events: auto;
+  box-sizing: border-box;
 }
 
 #ui-root.mode-map #follow-button {
