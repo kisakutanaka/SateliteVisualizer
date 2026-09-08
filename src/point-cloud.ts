@@ -21,7 +21,7 @@ export function createPointCloud(): PointCloud {
   const geometry = new THREE.BufferGeometry();
   const material = new THREE.PointsMaterial({
     color: 0xffcc33,
-    size: 0.012,
+    size: 0.03,
     sizeAttenuation: true,
     transparent: true,
     opacity: 0.85,
