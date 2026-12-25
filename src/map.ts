@@ -220,6 +220,7 @@ export function createMapView(
     ctx.clearRect(0, 0, width, height);
     ctx.fillStyle = BULK_DOT_COLOR;
     for (const record of records) {
+      if (Number.isNaN(record.lat)) continue; // 軌道計算できない衛星(減衰済みなど)は描画しない
       const p = project(record.lat, record.lon);
       if (!p) continue;
       const [sx, sy] = worldToScreen(p);
@@ -288,7 +289,9 @@ export function createMapView(
 
   container.addEventListener("pointerdown", (event) => {
     activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    container.setPointerCapture(event.pointerId);
+    // container ではなく押された要素自身にキャプチャする。container にキャプチャすると click も
+    // container 宛てになり、衛星マーカーの click(選択)が発火しなくなる。move/up は container までバブルする
+    (event.target as Element).setPointerCapture(event.pointerId);
 
     if (activePointers.size === 1) {
       dragLast = { x: event.clientX, y: event.clientY };

@@ -6,6 +6,8 @@ import type { BulkSatelliteRecord } from "./bulk-satellites.ts";
 const EARTH_RADIUS_KM = 6371;
 /** 全件の位置更新を何フレームに分割して行うか(毎フレーム全件計算すると重いため) */
 const UPDATE_SLICES = 30;
+/** 計算できない衛星の退避先。カメラの描画範囲(far=1000)より十分遠く、画面には映らない */
+const HIDDEN_POSITION = 1e6;
 const RAD2DEG = 180 / Math.PI;
 const TWO_PI = Math.PI * 2;
 
@@ -68,7 +70,11 @@ export function createPointCloud(): PointCloud {
   function recompute(index: number, date: Date): void {
     const record = records[index];
     const result = satellite.propagate(record.satrec, date);
-    if (!result) return;
+    if (!result) {
+      // 減衰済みなどで計算できない。0のままだと地球の中心・赤道上に偽の点が出るため、NaNで非表示の印を付ける
+      lastEci.fill(NaN, index * 3, index * 3 + 3);
+      return;
+    }
 
     const { x, y, z } = result.position;
     const { x: vx, y: vy, z: vz } = result.velocity;
@@ -83,6 +89,13 @@ export function createPointCloud(): PointCloud {
 
   /** 直近のSGP4結果から位置・地表直下点を毎フレーム外挿する(軽い処理) */
   function extrapolate(index: number, date: Date, gmstRad: number): void {
+    if (Number.isNaN(lastEci[index * 3])) {
+      positions.fill(HIDDEN_POSITION, index * 3, index * 3 + 3);
+      records[index].lat = NaN;
+      records[index].lon = NaN;
+      return;
+    }
+
     const dtSeconds = (date.getTime() - lastUpdateMs[index]) / 1000;
     const x = lastEci[index * 3] + lastVel[index * 3] * dtSeconds;
     const y = lastEci[index * 3 + 1] + lastVel[index * 3 + 1] * dtSeconds;
