@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "update-data": "node scripts/update-tle.mjs"
   },
   "devDependencies": {
     "@types/d3-geo": "^3.1.1",

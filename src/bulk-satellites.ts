@@ -3,11 +3,11 @@ import type { SatRec } from "satellite.js";
 
 /**
  * CelesTrak の "active"(運用中の全衛星)グループ。出典: CelesTrak (https://celestrak.org/)
- * 取得日: 2026-08-05 時点で約16,100機。
+ * 2026-08-05 時点で約16,100機。
  *
  * ブラウザから毎回 CelesTrak に直接アクセスする設計は、同一ネットワークから
  * 複数人がアクセスすると CelesTrak 側のレート制限で 403 になることを確認したため、
- * このファイルはビルド時に1回だけ取得した静的データを `public/data/` に同梱し、
+ * GitHub Actions が1日1回取得した静的データ(scripts/update-tle.mjs)を `public/data/` に同梱し、
  * 実行時は自サイトから配信する(CelesTrak への実行時アクセスはしない)。
  */
 const DATA_URL = `${import.meta.env.BASE_URL}data/active-satellites.tle`;

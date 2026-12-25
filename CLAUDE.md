@@ -17,11 +17,11 @@ No LICENSE file yet — the user has deliberately deferred that decision (repo w
 
 ## Bulk satellite rendering (~16,000 satellites)
 
-`public/data/active-satellites.tle` is a **static snapshot** of CelesTrak's full "active satellites" group (fetched once on 2026-08-05, ~2.6MB raw TLE text, ~880KB gzipped — GitHub Pages serves gzip automatically). It is fetched same-origin at runtime by `src/bulk-satellites.ts` and parsed in yielding batches so the main thread doesn't block.
+`public/data/active-satellites.tle` is a **static snapshot** of CelesTrak's full "active satellites" group (~2.6MB raw TLE text, ~880KB gzipped — GitHub Pages serves gzip automatically). It is fetched same-origin at runtime by `src/bulk-satellites.ts` and parsed in yielding batches so the main thread doesn't block.
 
 **Why a static snapshot instead of fetching CelesTrak at runtime:** confirmed by testing that CelesTrak's `gp.php?GROUP=...` bulk endpoint 403s a client IP after a handful of requests in quick succession. If every visitor's browser fetched it live, visitors sharing a network (e.g. a museum's wifi) would start getting blocked for each other. Do not switch this to a runtime `fetch()` to celestrak.org without solving that problem first (e.g. a server-side proxy — which would break the "no backend" design principle — or a much longer client-side cache).
 
-**Staleness:** a TLE's accuracy decays with distance from its embedded epoch (worse for low-drag-affected LEO objects like Starlink). The snapshot is dated in a comment at the top of `src/bulk-satellites.ts` — refresh it by re-fetching `https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=TLE` (from a non-browser context, e.g. `curl`, to sidestep CORS/rate-limit quirks tied to the `Origin` header) and overwriting the file. There's no automated refresh (e.g. a scheduled GitHub Action) yet — that's a reasonable future addition if staleness becomes a problem, but don't add it speculatively.
+**Daily refresh:** a TLE's accuracy decays with distance from its embedded epoch, and very old ones fail SGP4 outright (at 142 days, 615 of 16,104 did; `point-cloud.ts` hides those). So `.github/workflows/deploy.yml` runs daily at 18:17 UTC, calls `npm run update-data` (`scripts/update-tle.mjs`), then builds and deploys. The script downloads and validates CelesTrak's active group, and rewrites both `active-satellites.tle` and the TLE lines in `src/tle-data.ts`. The downloaded data is deliberately **not committed** (~900KB compressed per day would bloat history), so the copy in the repo is only a fallback and for local dev; refresh it by running `npm run update-data` locally, but not repeatedly (rate limit). If the download fails, scheduled/manual runs stop without deploying, leaving the previous day's site up; pushes fall back to the live site's TLE file, then the repo's copy. GitHub disables scheduled workflows in public repos after 60 days without repo activity; re-enable from the Actions tab.
 
 **Rendering architecture** (this scale breaks the per-satellite-Mesh / per-marker-DOM-node approach used for the curated list):
 - 3D view: all bulk satellites share one `THREE.Points` (`src/point-cloud.ts`) — a single draw call, not one Mesh per satellite.
@@ -64,6 +64,7 @@ No physical iPhone has been used for verification (none was available) — testi
 - `npm run dev` — start the Vite dev server
 - `npm run build` — type-check (`tsc`) then production build to `dist/`
 - `npm run preview` — preview the production build locally
+- `npm run update-data` — download the latest TLEs from CelesTrak (see the daily refresh note above)
 
 No test suite or linter is configured yet.
 

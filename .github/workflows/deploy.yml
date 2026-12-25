@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    # 毎日 18:17 UTC(日本時間 3:17)に最新のTLEを取得して再公開する
+    - cron: "17 18 * * *"
 
 permissions:
   contents: read
@@ -24,6 +27,14 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
+      # 取得したTLEはコミットせず、このビルドにだけ使う(毎日コミットすると履歴が肥大化するため)。
+      # 定期・手動実行では、失敗したらここで止めて公開中のサイト(前回のデータ)をそのまま残す。
+      # push時はコードの公開を優先し、CelesTrak → 公開中サイトのTLE → リポジトリ内のTLE の順に使う。
+      - name: Update TLE data
+        run: npm run update-data
+        continue-on-error: ${{ github.event_name == 'push' }}
+        env:
+          TLE_FALLBACK_URL: ${{ github.event_name == 'push' && format('https://{0}.github.io/{1}/data/active-satellites.tle', github.repository_owner, github.event.repository.name) || '' }}
       - run: npm run build
       - uses: actions/upload-pages-artifact@v3
         with:
